@@ -1,0 +1,1036 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>絵文字マッチ3パズル</title>
+<style>
+  /* =========================================
+     CSS: 基本設定とモバイル最適化
+  ========================================= */
+  * {
+    box-sizing: border-box;
+    /* モバイルでのテキスト選択ハイライトを無効化 */
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    background-color: #fce4ec; /* 薄いピンク系の背景 */
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    /* スワイプ時のページスクロールやピンチズームを完全に無効化 */
+    touch-action: none;
+    overflow: hidden;
+  }
+
+  /* =========================================
+     CSS: UI要素のスタイリング
+  ========================================= */
+  #stats-board {
+    font-size: 24px;
+    font-weight: bold;
+    color: #4a148c;
+    margin-bottom: 20px;
+    background: white;
+    padding: 10px 30px;
+    border-radius: 20px;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+    text-align: center;
+    line-height: 1.4;
+  }
+  #stats-board small {
+    font-size: 16px;
+    color: #e91e63;
+  }
+
+  #game-container {
+    position: relative;
+    background-color: #f8bbd0;
+    border-radius: 12px;
+    box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+    /* 枠外から落ちてくるピースを隠すため */
+    overflow: hidden; 
+  }
+
+  /* =========================================
+     CSS: ピース（絵文字）のアニメーション設定
+  ========================================= */
+  .piece {
+    position: absolute;
+    /* 位置移動のアニメーション */
+    transition: transform 0.25s ease-in-out;
+    cursor: pointer;
+  }
+
+  /* リサイズ時や初期配置時など、アニメーションを切りたい時用 */
+  .piece.no-transition {
+    transition: none !important;
+  }
+
+  .piece-inner {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    /* 消滅時の縮小・透明化アニメーション */
+    transition: transform 0.2s, opacity 0.2s;
+    /* スワイプ時に子要素がイベントを奪わないようにする */
+    pointer-events: none;
+    user-select: none;
+    /* 絵文字に少し影をつけて立体感を出す */
+    filter: drop-shadow(2px 4px 2px rgba(0,0,0,0.3));
+  }
+
+  /* ピースが消える際に付与されるクラス */
+  .piece.removing .piece-inner {
+    transform: scale(0);
+    opacity: 0;
+  }
+
+  /* スペシャルアイテムの演出 */
+  .piece[data-emoji="💣"] .piece-inner {
+    animation: pulse 1s infinite alternate;
+  }
+  .piece[data-emoji="🌈"] .piece-inner {
+    animation: spin 3s linear infinite;
+  }
+  
+  @keyframes pulse {
+    0% { transform: scale(1); filter: drop-shadow(0 0 2px red); }
+    100% { transform: scale(1.1); filter: drop-shadow(0 0 10px red); }
+  }
+  @keyframes spin {
+    0% { transform: rotate(0deg) scale(1.1); filter: drop-shadow(0 0 5px yellow); }
+    100% { transform: rotate(360deg) scale(1.1); filter: drop-shadow(0 0 15px yellow); }
+  }
+
+  /* 画面の揺れ（スクリーンシェイク） */
+  .shake {
+    animation: shake 0.3s cubic-bezier(.36,.07,.19,.97) both;
+  }
+  @keyframes shake {
+    10%, 90% { transform: translate3d(-2px, 2px, 0); }
+    20%, 80% { transform: translate3d(4px, -2px, 0); }
+    30%, 50%, 70% { transform: translate3d(-8px, 4px, 0); }
+    40%, 60% { transform: translate3d(8px, -4px, 0); }
+  }
+
+  /* 爆発パーティクル */
+  .particle {
+    position: absolute;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    animation: explodeParticle 0.5s ease-out forwards;
+    z-index: 10;
+    user-select: none;
+  }
+  @keyframes explodeParticle {
+    0% { transform: translate(-50%, -50%) scale(1); opacity: 1; }
+    100% { transform: translate(calc(-50% + var(--tx)), calc(-50% + var(--ty))) scale(0.2); opacity: 0; }
+  }
+
+  /* =========================================
+     CSS: スタート画面（オーバーレイ）
+  ========================================= */
+  #start-screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.85);
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+  }
+  .start-modal {
+    background: white;
+    padding: 40px;
+    border-radius: 20px;
+    text-align: center;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.5);
+  }
+  .start-modal h1 {
+    margin-top: 0;
+    color: #4a148c;
+    font-size: 24px;
+    margin-bottom: 30px;
+  }
+  #start-btn {
+    background-color: #e91e63;
+    color: white;
+    border: none;
+    padding: 15px 30px;
+    font-size: 20px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+    transition: transform 0.1s;
+  }
+  #start-btn:active {
+    transform: scale(0.95);
+  }
+  #start-btn small {
+    font-size: 14px;
+    font-weight: normal;
+  }
+
+  /* =========================================
+     CSS: クリア画面（オーバーレイ）
+  ========================================= */
+  #clear-screen {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(255, 255, 255, 0.9);
+    display: none; /* 初期状態は非表示 */
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    z-index: 1000;
+  }
+  .clear-modal {
+    background: white;
+    padding: 40px;
+    border-radius: 20px;
+    text-align: center;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+    border: 4px solid #e91e63;
+    animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+  }
+  .clear-modal h1 {
+    margin-top: 0;
+    color: #e91e63;
+    font-size: 36px;
+    margin-bottom: 20px;
+  }
+  .clear-modal p {
+    font-size: 24px;
+    color: #4a148c;
+    font-weight: bold;
+    margin-bottom: 30px;
+  }
+  #new-record-msg {
+    font-size: 18px;
+    color: white;
+    background-color: #ff9800;
+    padding: 8px 20px;
+    border-radius: 10px;
+    margin-bottom: 25px;
+    display: inline-block;
+    font-weight: bold;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    animation: pulseRecord 1s infinite alternate;
+  }
+  @keyframes pulseRecord {
+    0% { transform: scale(1); }
+    100% { transform: scale(1.05); }
+  }
+  #retry-btn {
+    background-color: #4CAF50;
+    color: white;
+    border: none;
+    padding: 15px 30px;
+    font-size: 20px;
+    font-weight: bold;
+    border-radius: 10px;
+    cursor: pointer;
+    box-shadow: 0 4px 6px rgba(0,0,0,0.2);
+    transition: transform 0.1s;
+  }
+  #retry-btn:active {
+    transform: scale(0.95);
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.5); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+</style>
+</head>
+<body>
+
+  <!-- スタート画面（音声再生のロック解除用） -->
+  <div id="start-screen">
+    <div class="start-modal">
+      <h1>絵文字マッチ3パズル</h1>
+      <button id="start-btn">ゲームスタート<br><small>（音あり）</small></button>
+    </div>
+  </div>
+
+  <!-- スコア表示エリア -->
+  <div id="stats-board">
+    スコア: <span id="score">0</span><br>
+    <small style="color: #ff9800;">ハイスコア: <span id="high-score">0</span></small><br>
+    <small>消した回数: <span id="match-count">0</span> / 30</small>
+  </div>
+  
+  <!-- パズル盤面エリア -->
+  <div id="game-container"></div>
+
+  <!-- クリア画面 -->
+  <div id="clear-screen">
+    <div class="clear-modal">
+      <h1>Game Clear!</h1>
+      <p>最終スコア: <span id="final-score">0</span></p>
+      <div id="new-record-msg" style="display:none;">🌟 自己ベスト更新 🌟</div><br>
+      <button id="retry-btn">もう一度遊ぶ</button>
+    </div>
+  </div>
+
+<script>
+  /* =========================================
+     JS: ゲームの基本設定とグローバル変数
+  ========================================= */
+  const ROWS = 8; // 行数
+  const COLS = 8; // 列数
+  const EMOJIS = ['🍎', '🍊', '🍇', '💎', '🌟', '🍀']; // 使用する絵文字
+
+  let board = [];       // 盤面の状態を管理する2次元配列 (DOM要素を格納)
+  let cellSize = 0;     // 1マスのサイズ（画面幅に応じて計算）
+  let score = 0;        // 現在のスコア
+  let highScore = 0;    // ハイスコア
+  let matchCount = 0;   // 消した回数（手数）
+  const TARGET_MATCHES = 30; // クリア目標回数
+  let isAnimating = false; // アニメーション（処理）中かどうかのフラグ
+  let isGameCleared = false; // クリア済みフラグ
+
+  // コンテナ要素の取得
+  const container = document.getElementById('game-container');
+  const scoreElement = document.getElementById('score');
+  const highScoreElement = document.getElementById('high-score');
+  const matchCountElement = document.getElementById('match-count');
+  const newRecordMsgElement = document.getElementById('new-record-msg');
+
+  /* =========================================
+     JS: Web Audio API (効果音生成)
+  ========================================= */
+  let audioCtx = null;
+
+  function initAudio() {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume();
+    }
+  }
+
+  // 汎用の音響生成関数
+  function playOscillator(type, freq, duration, startTimeOffset = 0) {
+    if (!audioCtx) return;
+    const osc = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    
+    osc.type = type; // 波形: 'sine', 'square', 'sawtooth', 'triangle'
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime + startTimeOffset);
+    
+    // アタックとリリースをつけてクリック音（プチッというノイズ）を防ぐ
+    gainNode.gain.setValueAtTime(0, audioCtx.currentTime + startTimeOffset);
+    gainNode.gain.linearRampToValueAtTime(0.1, audioCtx.currentTime + startTimeOffset + 0.01); // 音量0.1
+    gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + startTimeOffset + duration);
+    
+    osc.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    
+    osc.start(audioCtx.currentTime + startTimeOffset);
+    osc.stop(audioCtx.currentTime + startTimeOffset + duration);
+  }
+
+  // 1. スワイプ音: 短く高いサイン波
+  function playSwipeSound() {
+    playOscillator('sine', 880, 0.1);
+  }
+
+  // 2. エラー音: 低く鈍いノコギリ波を2連続
+  function playErrorSound() {
+    playOscillator('sawtooth', 150, 0.1, 0);
+    playOscillator('sawtooth', 100, 0.15, 0.1);
+  }
+
+  // 3. マッチ成功音（コンボ数に応じてピッチアップ）
+  function playMatchSound(combo) {
+    // コンボごとに半音上げる (12平均律: 周波数を 2^(1/12) 倍する)
+    const baseFreq = 440 * Math.pow(2, combo / 12);
+    
+    // アルペジオ風に鳴らす（レトロゲームらしい和音）
+    playOscillator('triangle', baseFreq, 0.2, 0);          // 根音
+    playOscillator('triangle', baseFreq * 1.25, 0.2, 0.05); // 長3度
+    playOscillator('triangle', baseFreq * 1.5, 0.2, 0.1);   // 完全5度
+    playOscillator('triangle', baseFreq * 2, 0.3, 0.15);    // 1オクターブ上
+  }
+
+  // 4. 爆発音（ホワイトノイズとローパスフィルター）
+  function playExplosionSound() {
+    if (!audioCtx) return;
+    const duration = 0.5;
+    const bufferSize = audioCtx.sampleRate * duration; 
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    
+    // ランダムなノイズを生成
+    for (let i = 0; i < bufferSize; i++) {
+      data[i] = Math.random() * 2 - 1;
+    }
+    
+    const noise = audioCtx.createBufferSource();
+    noise.buffer = buffer;
+    
+    // こもった重い音にするためのフィルター
+    const filter = audioCtx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1000, audioCtx.currentTime);
+    filter.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + duration);
+
+    const gain = audioCtx.createGain();
+    gain.gain.setValueAtTime(0.8, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + duration);
+
+    noise.connect(filter);
+    filter.connect(gain);
+    gain.connect(audioCtx.destination);
+    
+    noise.start();
+  }
+
+  /* =========================================
+     JS: 初期化処理
+  ========================================= */
+  function init() {
+    // ハイスコアの読み込み
+    highScore = parseInt(localStorage.getItem('emojiMatch3HighScore')) || 0;
+    highScoreElement.innerText = highScore;
+
+    // 画面全体のスワイプスクロールをJS側でも防ぐ（念のため）
+    document.addEventListener('touchmove', e => {
+      if (e.cancelable) e.preventDefault();
+    }, { passive: false });
+
+    calculateSize(); // 盤面サイズの計算
+    createBoard();   // 盤面の生成
+    setupInputEvents(); // 操作イベントの設定
+
+    // 画面リサイズ時にマス目のサイズを再計算
+    window.addEventListener('resize', () => {
+      if (isAnimating) return; 
+      calculateSize();
+      updatePiecePositions();
+    });
+  }
+
+  /* 盤面のサイズ設定 */
+  function calculateSize() {
+    // 画面幅の95%、高さの70%に収まる最大の正方形サイズを計算（最大500px）
+    const maxWidth = window.innerWidth * 0.95;
+    const maxHeight = window.innerHeight * 0.70;
+    const boardSize = Math.min(maxWidth, maxHeight, 500);
+    
+    cellSize = boardSize / COLS;
+    
+    container.style.width = `${boardSize}px`;
+    container.style.height = `${boardSize}px`;
+
+    // 背景にグリッド線を描画
+    container.style.backgroundSize = `${cellSize}px ${cellSize}px`;
+    container.style.backgroundImage = `
+      linear-gradient(to right, rgba(255,255,255,0.3) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.3) 1px, transparent 1px)
+    `;
+  }
+
+  /* 盤面の生成 */
+  function createBoard() {
+    container.innerHTML = '';
+    board = Array(ROWS).fill(null).map(() => Array(COLS).fill(null));
+
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        let emoji;
+        // 配置時に最初から3つ揃ってしまわないようにランダム選択を繰り返す
+        do {
+          emoji = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+        } while (isInitialMatch(r, c, emoji));
+
+        // ピース（DOM要素）を作成して盤面に配置
+        const piece = createPieceElement(r, c, emoji);
+        container.appendChild(piece);
+        board[r][c] = piece;
+        setPosition(piece, r, c);
+      }
+    }
+  }
+
+  /* 初期配置時に揃っていないかチェックする関数 */
+  function isInitialMatch(r, c, emoji) {
+    // 左に2つ同じ絵文字があるか
+    if (c >= 2 && board[r][c-1].dataset.emoji === emoji && board[r][c-2].dataset.emoji === emoji) return true;
+    // 上に2つ同じ絵文字があるか
+    if (r >= 2 && board[r-1][c].dataset.emoji === emoji && board[r-2][c].dataset.emoji === emoji) return true;
+    return false;
+  }
+
+  /* ピースのDOM要素を生成する関数 */
+  function createPieceElement(r, c, emoji) {
+    const piece = document.createElement('div');
+    piece.classList.add('piece');
+    piece.dataset.emoji = emoji; // 判定用に絵文字を属性として保持
+    piece.style.width = `${cellSize}px`;
+    piece.style.height = `${cellSize}px`;
+    
+    const inner = document.createElement('div');
+    inner.classList.add('piece-inner');
+    inner.innerText = emoji;
+    inner.style.fontSize = `${cellSize * 0.6}px`; // セルより少し小さめのフォントサイズ
+    
+    piece.appendChild(inner);
+    return piece;
+  }
+
+  /* ピースの画面上の位置(transform)を設定する関数 */
+  function setPosition(piece, r, c) {
+    piece.style.transform = `translate(${c * cellSize}px, ${r * cellSize}px)`;
+  }
+
+  /* リサイズ時に全ピースの位置を再設定する関数 */
+  function updatePiecePositions() {
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const piece = board[r][c];
+        if (piece) {
+          piece.classList.add('no-transition'); // リサイズ時はアニメーションさせない
+          piece.style.width = `${cellSize}px`;
+          piece.style.height = `${cellSize}px`;
+          piece.firstChild.style.fontSize = `${cellSize * 0.6}px`;
+          setPosition(piece, r, c);
+          // 少し遅らせてアニメーションをオンに戻す
+          setTimeout(() => piece.classList.remove('no-transition'), 50);
+        }
+      }
+    }
+  }
+
+  /* =========================================
+     JS: 操作（タッチ＆マウスイベント）処理
+  ========================================= */
+  let startX, startY, startRow, startCol;
+
+  function setupInputEvents() {
+    // PC（マウス）とスマホ（タッチ）の両方に対応するため pointer イベントを使用
+    container.addEventListener('pointerdown', handleStart);
+    container.addEventListener('pointerup', handleEnd);
+  }
+
+  function handleStart(e) {
+    if (isAnimating) return; // 処理中は操作無効
+    
+    // コンテナ内の相対座標を取得
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    
+    // タッチした行と列を計算
+    startCol = Math.floor(x / cellSize);
+    startRow = Math.floor(y / cellSize);
+    startX = e.clientX;
+    startY = e.clientY;
+  }
+
+  function handleEnd(e) {
+    if (isAnimating || startRow === undefined) return;
+    
+    const endX = e.clientX;
+    const endY = e.clientY;
+    const dx = endX - startX;
+    const dy = endY - startY;
+    
+    // スワイプ距離が短い場合は単なるタップとみなして無視
+    if (Math.abs(dx) < 20 && Math.abs(dy) < 20) {
+      startRow = undefined;
+      return;
+    }
+
+    let targetRow = startRow;
+    let targetCol = startCol;
+
+    // スワイプした方向を判定
+    if (Math.abs(dx) > Math.abs(dy)) {
+      // 横方向のスワイプ
+      if (dx > 0) targetCol++; else targetCol--;
+    } else {
+      // 縦方向のスワイプ
+      if (dy > 0) targetRow++; else targetRow--;
+    }
+
+    // 移動先が盤面の範囲内であれば、入れ替えを試行する
+    if (targetRow >= 0 && targetRow < ROWS && targetCol >= 0 && targetCol < COLS) {
+      attemptSwap(startRow, startCol, targetRow, targetCol);
+    }
+    
+    startRow = undefined;
+  }
+
+  /* =========================================
+     JS: ゲームロジック（入れ替え、判定、落下、特殊効果）
+  ========================================= */
+
+  /* ピースの入れ替えを試行するメイン関数 */
+  async function attemptSwap(r1, c1, r2, c2) {
+    if (isGameCleared) return; // クリア済みの場合は操作無効
+    isAnimating = true; // 操作ブロック開始
+    
+    playSwipeSound(); // ★スワイプ音を鳴らす
+
+    const piece1 = board[r1][c1];
+    const piece2 = board[r2][c2];
+    const isRainbow1 = piece1.dataset.emoji === '🌈';
+    const isRainbow2 = piece2.dataset.emoji === '🌈';
+    const isBomb1 = piece1.dataset.emoji === '💣';
+    const isBomb2 = piece2.dataset.emoji === '💣';
+
+    // 1. まずピースを入れ替える（アニメーション実行）
+    swapPieces(r1, c1, r2, c2);
+    await sleep(250); // CSSのtransition時間待機
+    
+    // 2. レインボーが関与するスワップの処理
+    if (isRainbow1 || isRainbow2) {
+      let removeSet = new Set();
+      
+      if (isRainbow1 && isRainbow2) {
+        // レインボー同士の交差：全消し
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) removeSet.add(`${r},${c}`);
+        }
+      } else {
+        // レインボーといずれかのピースを入れ替えた時
+        let targetEmoji = isRainbow1 ? piece2.dataset.emoji : piece1.dataset.emoji;
+        removeSet.add(`${r1},${c1}`);
+        removeSet.add(`${r2},${c2}`);
+        
+        // 盤面にあるターゲット絵文字をすべて消去対象にする
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            if (board[r][c] && board[r][c].dataset.emoji === targetEmoji) {
+              removeSet.add(`${r},${c}`);
+            }
+          }
+        }
+      }
+      matchCount++;
+      matchCountElement.innerText = matchCount;
+      await processGameLoop(removeSet, []);
+      checkClear();
+    } else if (isBomb1 || isBomb2) {
+      // 3. ボムが関与するスワップの処理（無条件で起爆）
+      let removeSet = new Set();
+      // swapPieces() によって位置が入れ替わっているため、
+      // 元のpiece1(r1,c1)の現在位置は r2,c2 となります。
+      if (isBomb1) removeSet.add(`${r2},${c2}`);
+      if (isBomb2) removeSet.add(`${r1},${c1}`);
+      
+      matchCount++;
+      matchCountElement.innerText = matchCount;
+      await processGameLoop(removeSet, []);
+      checkClear();
+    } else {
+      // 4. 通常のマッチ判定
+      const { matchGroups } = checkMatches();
+      
+      if (matchGroups.length > 0) {
+        // 揃っていれば、アイテム生成位置と消去対象を計算して連鎖処理へ
+        const { removeSet, specials } = analyzeMatches(matchGroups, {r1, c1, r2, c2});
+        matchCount++;
+        matchCountElement.innerText = matchCount;
+        await processGameLoop(removeSet, specials);
+        checkClear();
+      } else {
+        // 揃わなかった場合は、再度入れ替えて元の位置に戻す
+        playErrorSound(); // ★エラー音を鳴らす
+        swapPieces(r1, c1, r2, c2);
+        await sleep(250);
+      }
+    }
+    
+    isAnimating = false; // 操作ブロック解除
+  }
+
+  /* 2つのピースの位置データを入れ替える */
+  function swapPieces(r1, c1, r2, c2) {
+    const piece1 = board[r1][c1];
+    const piece2 = board[r2][c2];
+    
+    // 2次元配列上のデータを更新
+    board[r1][c1] = piece2;
+    board[r2][c2] = piece1;
+    
+    // DOM要素の画面表示位置を更新
+    setPosition(piece1, r2, c2);
+    setPosition(piece2, r1, c1);
+  }
+
+  /* 盤面全体をスキャンして直線で揃っているグループを返す */
+  function checkMatches() {
+    let matchGroups = [];
+
+    // 横方向の判定
+    for (let r = 0; r < ROWS; r++) {
+      let matchLen = 1;
+      for (let c = 0; c < COLS; c++) {
+        let current = board[r][c];
+        let next = (c < COLS - 1) ? board[r][c+1] : null;
+        
+        let emoji1 = current ? current.dataset.emoji : null;
+        let emoji2 = next ? next.dataset.emoji : null;
+
+        // レインボーとボムは通常マッチに含めない
+        if (emoji1 && emoji1 === emoji2 && emoji1 !== '🌈' && emoji1 !== '💣') {
+          matchLen++;
+        } else {
+          if (matchLen >= 3) {
+            let group = [];
+            for (let i = 0; i < matchLen; i++) group.push({r, c: c - i});
+            matchGroups.push(group);
+          }
+          matchLen = 1;
+        }
+      }
+    }
+
+    // 縦方向の判定
+    for (let c = 0; c < COLS; c++) {
+      let matchLen = 1;
+      for (let r = 0; r < ROWS; r++) {
+        let current = board[r][c];
+        let next = (r < ROWS - 1) ? board[r+1][c] : null;
+        
+        let emoji1 = current ? current.dataset.emoji : null;
+        let emoji2 = next ? next.dataset.emoji : null;
+        
+        if (emoji1 && emoji1 === emoji2 && emoji1 !== '🌈' && emoji1 !== '💣') {
+          matchLen++;
+        } else {
+          if (matchLen >= 3) {
+            let group = [];
+            for (let i = 0; i < matchLen; i++) group.push({r: r - i, c});
+            matchGroups.push(group);
+          }
+          matchLen = 1;
+        }
+      }
+    }
+
+    return { matchGroups };
+  }
+
+  /* マッチグループを解析し、消去対象と特殊アイテム生成リストを作成する */
+  function analyzeMatches(matchGroups, swapCoords) {
+    let removeSet = new Set();
+    let specialsMap = new Map(); // 重複位置に生成しないようにMapを使う
+    
+    matchGroups.forEach(group => {
+      let len = group.length;
+      let type = null;
+      if (len >= 5) type = '🌈'; // 5つ揃えでレインボー
+      else if (len === 4) type = '💣'; // 4つ揃えでボム
+      
+      if (type) {
+        let targetR = group[0].r;
+        let targetC = group[0].c;
+        
+        // スワップによるマッチなら、スワップ先にアイテムを生成する
+        if (swapCoords) {
+          let swappedPoint = group.find(p => 
+            (p.r === swapCoords.r1 && p.c === swapCoords.c1) || 
+            (p.r === swapCoords.r2 && p.c === swapCoords.c2)
+          );
+          if (swappedPoint) {
+            targetR = swappedPoint.r;
+            targetC = swappedPoint.c;
+          }
+        } else {
+          // 落下によるマッチなら、真ん中あたりに生成
+          let mid = Math.floor(len / 2);
+          targetR = group[mid].r;
+          targetC = group[mid].c;
+        }
+        
+        let key = `${targetR},${targetC}`;
+        // 既にアイテム生成予定があれば強い方を優先 (🌈 > 💣)
+        if (!specialsMap.has(key) || type === '🌈') {
+          specialsMap.set(key, type);
+        }
+      }
+      
+      // グループ内のピースは全て消去対象に登録
+      group.forEach(p => removeSet.add(`${p.r},${p.c}`));
+    });
+    
+    let specials = [];
+    specialsMap.forEach((type, key) => {
+      let [r, c] = key.split(',').map(Number);
+      specials.push({r, c, type});
+    });
+    
+    return { removeSet, specials };
+  }
+
+  /* 💣の爆発範囲（周囲8マス）を計算して消去対象に追加する再帰的処理 */
+  function expandExplosions(initialSet) {
+    let removeSet = new Set(initialSet);
+    let queue = Array.from(initialSet);
+    let processed = new Set();
+    
+    while (queue.length > 0) {
+      let coordStr = queue.shift();
+      if (processed.has(coordStr)) continue;
+      processed.add(coordStr);
+      
+      let [r, c] = coordStr.split(',').map(Number);
+      let piece = board[r][c];
+      
+      // 消去対象の中に💣があれば、周囲8マスも巻き込む
+      if (piece && piece.dataset.emoji === '💣') {
+        for (let i = -1; i <= 1; i++) {
+          for (let j = -1; j <= 1; j++) {
+            let nr = r + i;
+            let nc = c + j;
+            if (nr >= 0 && nr < ROWS && nc >= 0 && nc < COLS) {
+              let nStr = `${nr},${nc}`;
+              if (!removeSet.has(nStr)) {
+                removeSet.add(nStr);
+                queue.push(nStr);
+              }
+            }
+          }
+        }
+      }
+    }
+    return removeSet;
+  }
+
+  /* 消去、アイテム生成、落下、連鎖のループ処理 */
+  async function processGameLoop(initialRemoveSet, initialSpecials) {
+    let currentRemoveSet = initialRemoveSet;
+    let currentSpecials = initialSpecials;
+    let combo = 0; // ★コンボカウンターを初期化
+    
+    while (currentRemoveSet.size > 0) {
+      
+      playMatchSound(combo); // ★マッチ成功音（コンボ数反映）を鳴らす
+      combo++; // ★コンボを加算
+      
+      // 1. ボムの爆発範囲を拡張して最終的な消去対象を確定
+      currentRemoveSet = expandExplosions(currentRemoveSet);
+      
+      // ★ボム爆発の検知と全体エフェクト
+      let isBombExplosion = false;
+      currentRemoveSet.forEach(coordStr => {
+        let [r, c] = coordStr.split(',').map(Number);
+        let piece = board[r][c];
+        if (piece && piece.dataset.emoji === '💣') {
+          isBombExplosion = true;
+        }
+      });
+
+      if (isBombExplosion) {
+        playExplosionSound(); // 重い爆発音
+        if (navigator.vibrate) navigator.vibrate(200); // スマホのバイブレーション
+        container.classList.add('shake'); // 画面の揺れ
+        setTimeout(() => container.classList.remove('shake'), 300);
+      }
+
+      // スコアの加算（消した数 × 10点）
+      score += currentRemoveSet.size * 10;
+      scoreElement.innerText = score;
+      
+      // 2. 消去アニメーションの開始
+      currentRemoveSet.forEach(coordStr => {
+        let [r, c] = coordStr.split(',').map(Number);
+        let piece = board[r][c];
+        if (piece) {
+          if (isBombExplosion) {
+            // ボム爆発時はパーティクルを生成
+            createParticles(r, c, piece.dataset.emoji);
+          }
+          piece.classList.add('removing'); // 縮小・透明化クラス付与
+          board[r][c] = null; // 盤面データからは削除
+        }
+      });
+      
+      await sleep(200); // 消去アニメーション完了を待つ
+      document.querySelectorAll('.removing').forEach(el => el.remove());
+      
+      // 3. 特殊アイテムの生成（ボム、レインボー）
+      currentSpecials.forEach(sp => {
+        let piece = createPieceElement(sp.r, sp.c, sp.type);
+        // 出現アニメーション用の一時的なスタイル
+        piece.classList.add('no-transition');
+        piece.style.opacity = 0;
+        piece.style.transform = `translate(${sp.c * cellSize}px, ${sp.r * cellSize}px) scale(0)`;
+        
+        container.appendChild(piece);
+        board[sp.r][sp.c] = piece;
+        
+        piece.offsetHeight; // ブラウザの再描画を強制
+        
+        piece.classList.remove('no-transition');
+        piece.style.opacity = 1;
+        piece.style.transform = `translate(${sp.c * cellSize}px, ${sp.r * cellSize}px) scale(1)`;
+      });
+      
+      if (currentSpecials.length > 0) await sleep(200); // アイテム出現を少し待つ
+      
+      // 4. 落下処理と新しいピースの補充
+      applyGravity();
+      
+      await sleep(300); // 落下アニメーション完了を待つ
+      
+      // 5. 落下後の盤面で再度マッチ判定（連鎖の確認）
+      const { matchGroups } = checkMatches();
+      if (matchGroups.length > 0) {
+        const { removeSet, specials } = analyzeMatches(matchGroups, null);
+        currentRemoveSet = removeSet;
+        currentSpecials = specials;
+      } else {
+        currentRemoveSet = new Set();
+        currentSpecials = [];
+      }
+    }
+  }
+
+  /* 落下処理：空いたスペースに上からピースを落とし、一番上に新しいピースを生成する */
+  function applyGravity() {
+    for (let c = 0; c < COLS; c++) {
+      let emptyRow = ROWS - 1; // 一番下の行から上に向かってチェックしていく
+      
+      // 既存ピースを下に詰める
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (board[r][c] !== null) {
+          // 下に空きがあれば移動
+          if (r !== emptyRow) {
+            const piece = board[r][c];
+            board[emptyRow][c] = piece;
+            board[r][c] = null;
+            setPosition(piece, emptyRow, c);
+          }
+          emptyRow--; // 次の空きマスは1つ上になる
+        }
+      }
+      
+      // 空いている上部のマスに新しいピースを生成して降らせる
+      for (let r = emptyRow; r >= 0; r--) {
+        const emoji = EMOJIS[Math.floor(Math.random() * EMOJIS.length)];
+        const piece = createPieceElement(r, c, emoji);
+        
+        // アニメーションなしで画面外（上空）に初期配置
+        piece.classList.add('no-transition');
+        piece.style.transform = `translate(${c * cellSize}px, ${(r - ROWS) * cellSize}px)`;
+        
+        container.appendChild(piece);
+        board[r][c] = piece;
+        
+        // ブラウザにDOMの更新を強制認識させる（リフロー）
+        piece.offsetHeight; 
+        
+        // アニメーションをオンにして目的のマスへ落下させる
+        piece.classList.remove('no-transition');
+        setPosition(piece, r, c);
+      }
+    }
+  }
+
+  /* 爆発時のパーティクル生成処理 */
+  function createParticles(r, c, emoji) {
+    const centerX = c * cellSize + cellSize / 2;
+    const centerY = r * cellSize + cellSize / 2;
+    
+    for (let i = 0; i < 10; i++) {
+      const particle = document.createElement('div');
+      particle.classList.add('particle');
+      particle.innerText = emoji;
+      particle.style.fontSize = `${cellSize * 0.4}px`;
+      
+      // ランダムな飛距離と方向
+      const angle = Math.random() * Math.PI * 2;
+      const distance = Math.random() * (cellSize * 1.5) + (cellSize * 0.5);
+      const tx = Math.cos(angle) * distance;
+      const ty = Math.sin(angle) * distance;
+      
+      particle.style.left = `${centerX}px`;
+      particle.style.top = `${centerY}px`;
+      particle.style.setProperty('--tx', `${tx}px`);
+      particle.style.setProperty('--ty', `${ty}px`);
+      
+      container.appendChild(particle);
+      
+      // アニメーション(0.5秒)終了後にDOMから削除
+      setTimeout(() => particle.remove(), 500);
+    }
+  }
+
+  /* 指定ミリ秒だけ処理を一時停止するユーティリティ関数 */
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  /* クリア条件を満たしたかチェックし、クリア画面を表示する関数 */
+  function checkClear() {
+    if (matchCount >= TARGET_MATCHES && !isGameCleared) {
+      isGameCleared = true;
+      setTimeout(() => {
+        document.getElementById('final-score').innerText = score;
+        
+        // ハイスコアの更新判定
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('emojiMatch3HighScore', highScore);
+          highScoreElement.innerText = highScore;
+          newRecordMsgElement.style.display = 'inline-block';
+        } else {
+          newRecordMsgElement.style.display = 'none';
+        }
+
+        document.getElementById('clear-screen').style.display = 'flex';
+      }, 500); // 最後の連鎖が終わった後少し待ってから表示
+    }
+  }
+
+  /* =========================================
+     ゲーム開始処理
+  ========================================= */
+  // スタートボタンが押されたら、音声コンテキストを初期化してゲームを開始
+  document.getElementById('start-btn').addEventListener('click', () => {
+    initAudio();
+    document.getElementById('start-screen').style.display = 'none';
+    init();
+  });
+
+  // リトライ（もう一度遊ぶ）ボタンの処理
+  document.getElementById('retry-btn').addEventListener('click', () => {
+    // スコアや回数をリセット
+    score = 0;
+    matchCount = 0;
+    isGameCleared = false;
+    scoreElement.innerText = score;
+    matchCountElement.innerText = matchCount;
+    
+    // 画面を隠す
+    document.getElementById('clear-screen').style.display = 'none';
+    
+    // 盤面を再生成してリスタート
+    createBoard();
+    isAnimating = false;
+  });
+
+</script>
+</body>
+</html>
